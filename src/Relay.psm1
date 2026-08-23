@@ -288,4 +288,47 @@ function Get-RelayResults {
     })
 }
 
-Export-ModuleMember -Function Initialize-Relay, Test-RelayPrerequisites, Invoke-RelayDispatch, Get-RelayResults
+function Invoke-RelayAsk {
+    param(
+        [Parameter(Mandatory = $true)][string] $ProjectPath,
+        [Parameter(Mandatory = $true)][ValidateSet('claude', 'codex')][string] $Agent,
+        [Parameter(Mandatory = $true)][string] $Prompt,
+        [ValidateSet('review', 'implement')][string] $Mode = 'review',
+        [string] $Executable
+    )
+
+    $layout = Initialize-Relay -ProjectPath $ProjectPath
+    $taskEntry = New-RelayTask -Layout $layout -Agent $Agent -Mode $Mode -Prompt $Prompt -WorkingDirectory $layout.Project
+    $task = $taskEntry.Task
+    $invocation = Get-RelayArguments -Task $task -Layout $layout -AgentPrompt (New-RelayPrompt -Task $task -Layout $layout)
+    $agentExecutable = Get-RelayExecutable -Agent $Agent -Override $Executable
+    $stdoutPath = Join-Path $layout.Logs ($task.Id + '.stdout.log')
+    $stderrPath = Join-Path $layout.Logs ($task.Id + '.stderr.log')
+    $previousLocation = Get-Location
+    try {
+        Set-Location -LiteralPath $task.WorkingDirectory
+        & $agentExecutable @($invocation.Arguments) 1> $stdoutPath 2> $stderrPath
+        $lastExitCodeVariable = Get-Variable -Name LASTEXITCODE -ErrorAction SilentlyContinue
+        $exitCode = if ($null -eq $lastExitCodeVariable -or $null -eq $lastExitCodeVariable.Value) { 0 } else { [int]$lastExitCodeVariable.Value }
+    }
+    finally {
+        Set-Location -LiteralPath $previousLocation.Path
+    }
+
+    $status = if ($exitCode -eq 0) { 'completed' } else { 'failed' }
+    $result = [ordered]@{
+        Id = $task.Id; Agent = $task.Agent; Mode = $task.Mode; Status = $status; ExitCode = $exitCode
+        WorkingDirectory = $task.WorkingDirectory; CompletedAtUtc = (Get-Date).ToUniversalTime().ToString('o')
+        StdOutPath = $stdoutPath; StdErrPath = $stderrPath; FinalMessagePath = $invocation.FinalMessagePath
+    }
+    $result | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $layout.Results ($task.Id + '.json')) -Encoding UTF8
+    $reply = if ($Agent -eq 'codex' -and $invocation.FinalMessagePath -and (Test-Path -LiteralPath $invocation.FinalMessagePath)) {
+        Get-Content -LiteralPath $invocation.FinalMessagePath -Raw
+    } else { Get-Content -LiteralPath $stdoutPath -Raw }
+    if ($Agent -eq 'claude' -and $status -eq 'completed') {
+        try { $reply = ($reply | ConvertFrom-Json).result } catch { }
+    }
+    return [pscustomobject]@{ Record = [pscustomobject]$result; Reply = $reply.Trim() }
+}
+
+Export-ModuleMember -Function Initialize-Relay, Test-RelayPrerequisites, Invoke-RelayDispatch, Invoke-RelayAsk, Get-RelayResults

@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('init', 'check', 'dispatch', 'collect')][string] $Action,
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('init', 'check', 'dispatch', 'ask', 'collect')][string] $Action,
     [string] $ProjectPath = (Get-Location).Path,
     [string] $ClaudePrompt,
     [string] $CodexPrompt,
@@ -8,6 +8,9 @@ param(
     [ValidateSet('review', 'implement')][string] $CodexMode = 'review',
     [string] $ClaudePath,
     [string] $CodexPath,
+    [ValidateSet('claude', 'codex')][string] $Agent,
+    [string] $Prompt,
+    [ValidateSet('review', 'implement')][string] $Mode = 'review',
     [switch] $ResumeClaude,
     [ValidateRange(1, 7200)][int] $TimeoutSeconds = 900
 )
@@ -38,6 +41,17 @@ switch ($Action) {
             -CodexPath $CodexPath `
             -ResumeClaude:$ResumeClaude `
             -TimeoutSeconds $TimeoutSeconds | Format-Table Id, Agent, Mode, Status, ExitCode -AutoSize
+    }
+    'ask' {
+        if ([string]::IsNullOrWhiteSpace($Agent) -or [string]::IsNullOrWhiteSpace($Prompt)) {
+            throw 'ask requires -Agent claude|codex and -Prompt.'
+        }
+        $answer = Invoke-RelayAsk -ProjectPath $ProjectPath -Agent $Agent -Prompt $Prompt -Mode $Mode
+        Write-Output ("`n--- " + $answer.Record.Agent + " reply ---")
+        Write-Output $answer.Reply
+        if ($answer.Record.Status -ne 'completed') {
+            throw "Worker failed. See $($answer.Record.StdErrPath)"
+        }
     }
     'collect' {
         $results = Get-RelayResults -ProjectPath $ProjectPath

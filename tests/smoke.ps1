@@ -62,6 +62,11 @@ Write-Output ("fake-agent received " + ($Arguments -join ' '))
         throw 'Expected the relay to reject concurrent writes to one directory.'
     }
 
+    $askResult = Invoke-RelayAsk -ProjectPath $projectRoot -Agent codex -Prompt 'Return a short fake review.' -Executable $fakeAgent
+    if ($askResult.Record.Status -ne 'completed' -or $askResult.Reply -notlike '*fake-agent received*') {
+        throw 'Expected ask mode to return the worker reply to the host.'
+    }
+
     Write-Output 'PASS: smoke test completed with two isolated fake-agent results.'
 }
 finally {
