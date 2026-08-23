@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('init', 'check', 'dispatch', 'ask', 'collect')][string] $Action,
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('init', 'check', 'dispatch', 'ask', 'host', 'workspace', 'collect')][string] $Action,
     [string] $ProjectPath = (Get-Location).Path,
     [string] $ClaudePrompt,
     [string] $CodexPrompt,
@@ -52,6 +52,31 @@ switch ($Action) {
         if ($answer.Record.Status -ne 'completed') {
             throw "Worker failed. See $($answer.Record.StdErrPath)"
         }
+    }
+    'host' {
+        $claudePath = (Get-Command claude -ErrorAction Stop).Source
+        $fullProjectPath = [System.IO.Path]::GetFullPath($ProjectPath)
+        $hostPrompt = @"
+You are the primary coordinator. Before working, read .agent-relay\MEMORY.md and project .ai documents when present. When you need Codex, run this exact command and integrate its reply yourself:
+powershell -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath ask -ProjectPath $fullProjectPath -Agent codex -Prompt "focused task"
+Default to review mode. Do not ask the user to manually copy replies between agents.
+"@
+        Push-Location -LiteralPath $fullProjectPath
+        try { & $claudePath $hostPrompt } finally { Pop-Location }
+    }
+    'workspace' {
+        $fullProjectPath = [System.IO.Path]::GetFullPath($ProjectPath)
+        Initialize-Relay -ProjectPath $fullProjectPath | Out-Null
+        $wtPath = (Get-Command wt.exe -ErrorAction Stop).Source
+        $scriptPath = $PSCommandPath
+        $arguments = @(
+            '--window', 'new',
+            'new-tab', '-d', $fullProjectPath, '--title', 'Claude Host', 'powershell.exe', '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', $scriptPath, 'host', '-ProjectPath', $fullProjectPath,
+            ';', 'split-pane', '-H', '-d', $fullProjectPath, '--title', 'Codex', 'cmd.exe', '/k', 'codex',
+            ';', 'split-pane', '-V', '-d', $fullProjectPath, '--title', 'Relay', 'powershell.exe', '-NoExit', '-Command', 'Get-ChildItem .agent-relay\results -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Format-Table -AutoSize'
+        )
+        Start-Process -FilePath $wtPath -ArgumentList $arguments | Out-Null
+        Write-Output 'Opened Windows Terminal workspace: Claude Host, Codex, and Relay panes.'
     }
     'collect' {
         $results = Get-RelayResults -ProjectPath $ProjectPath

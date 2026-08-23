@@ -26,6 +26,16 @@ From this repository:
 .\agent-relay.ps1 collect -ProjectPath C:\src\my-project
 ```
 
+## One-window workspace
+
+Windows Terminal is optional but supported when already installed. This opens one terminal window with a Claude coordinator pane, a Codex CLI pane, and a relay-results pane:
+
+```powershell
+.\agent-relay.ps1 workspace -ProjectPath C:\src\my-project
+```
+
+Use the Claude Host pane as the only user-facing conversation. It is pre-instructed to call `agent-relay.ps1 ask -Agent codex ...` itself whenever it needs an independent worker response. The Codex pane is for observation or manual intervention; automatic delegation remains file-backed and does not inject text into an interactive pane.
+
 `dispatch` starts both command-line agents in parallel, stores their prompts and outputs under `<project>\.agent-relay\`, and waits for both to finish. `collect` reads the resulting records without running an agent again.
 
 ## Memory between dispatches
