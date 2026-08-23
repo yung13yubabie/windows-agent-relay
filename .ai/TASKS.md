@@ -17,3 +17,4 @@
 - Add a PowerShell relay module and command wrapper with project-local JSON records.
 - Add and pass a dependency-free fake-agent smoke test, including the shared-write rejection check.
 - Pass the local CLI prerequisite check.
+- Publish the initial version to the public GitHub repository.

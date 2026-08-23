@@ -32,10 +32,10 @@
 - Create: `src/Relay.psm1`
 - Create: `agent-relay.ps1`
 
-- [ ] **Step 1: Write a smoke test that dispatches two fake agents and expects two completed JSON results.**
-- [ ] **Step 2: Run the smoke test and confirm it fails before the module exists.**
-- [ ] **Step 3: Add project-local task storage, prerequisite checks, safe dispatch, and result collection.**
-- [ ] **Step 4: Run the smoke test and confirm it passes.**
+- [x] **Step 1: Write a smoke test that dispatches two fake agents and expects two completed JSON results.**
+- [x] **Step 2: Run the smoke test and confirm it fails before the module exists.**
+- [x] **Step 3: Add project-local task storage, prerequisite checks, safe dispatch, and result collection.**
+- [x] **Step 4: Run the smoke test and confirm it passes.**
 
 ### Task 3: Verify and publish
 
@@ -44,6 +44,6 @@
 - Modify: `.ai/CURRENT_STATE.md`
 - Modify: `.ai/HANDOFF.md`
 
-- [ ] **Step 1: Run the PowerShell smoke test.**
-- [ ] **Step 2: Run the real prerequisite check without invoking paid agent work.**
-- [ ] **Step 3: Commit verified files and create the public GitHub repository.**
+- [x] **Step 1: Run the PowerShell smoke test.**
+- [x] **Step 2: Run the real prerequisite check without invoking paid agent work.**
+- [x] **Step 3: Commit verified files and create the public GitHub repository.**
