@@ -8,6 +8,7 @@ param(
     [ValidateSet('review', 'implement')][string] $CodexMode = 'review',
     [string] $ClaudePath,
     [string] $CodexPath,
+    [switch] $ResumeClaude,
     [ValidateRange(1, 7200)][int] $TimeoutSeconds = 900
 )
 
@@ -35,6 +36,7 @@ switch ($Action) {
             -CodexMode $CodexMode `
             -ClaudePath $ClaudePath `
             -CodexPath $CodexPath `
+            -ResumeClaude:$ResumeClaude `
             -TimeoutSeconds $TimeoutSeconds | Format-Table Id, Agent, Mode, Status, ExitCode -AutoSize
     }
     'collect' {

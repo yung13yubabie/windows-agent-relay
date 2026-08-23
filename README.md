@@ -28,6 +28,22 @@ From this repository:
 
 `dispatch` starts both command-line agents in parallel, stores their prompts and outputs under `<project>\.agent-relay\`, and waits for both to finish. `collect` reads the resulting records without running an agent again.
 
+## Memory between dispatches
+
+Agent conversations are not the source of truth. Put durable project facts in `<project>\.agent-relay\MEMORY.md` and, when present, the project's `.ai/` collaboration files. Every worker is told to read those files before source code; completed dispatches retain task and result records under `.agent-relay/`.
+
+Claude's JSON output provides a session ID. The relay saves its latest ID at `.agent-relay\sessions\claude.json`; add `-ResumeClaude` to continue that Claude conversation on the next dispatch:
+
+```powershell
+.\agent-relay.ps1 dispatch `
+  -ProjectPath C:\src\my-project `
+  -ResumeClaude `
+  -ClaudePrompt 'Continue the architecture review using current project memory.' `
+  -CodexPrompt 'Read relay memory and independently re-check the current test risks.'
+```
+
+Codex is deliberately started as a fresh sandboxed worker. Its `exec resume` subcommand does not accept the relay sandbox option, so the relay relies on durable project files instead of resuming Codex with a potentially different permission policy.
+
 ## Safe editing workflow
 
 The default mode is `review`, which invokes both agents read-only. To permit an agent to edit, choose `implement` for that agent:

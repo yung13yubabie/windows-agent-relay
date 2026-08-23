@@ -12,6 +12,8 @@ function Get-RelayLayout {
         Results = Join-Path $root 'results'
         Logs = Join-Path $root 'logs'
         Artifacts = Join-Path $root 'artifacts'
+        Sessions = Join-Path $root 'sessions'
+        Memory = Join-Path $root 'MEMORY.md'
     }
 }
 
@@ -23,8 +25,17 @@ function Initialize-Relay {
         throw "Project path does not exist: $($layout.Project)"
     }
 
-    foreach ($path in @($layout.Root, $layout.Tasks, $layout.Results, $layout.Logs, $layout.Artifacts)) {
+    foreach ($path in @($layout.Root, $layout.Tasks, $layout.Results, $layout.Logs, $layout.Artifacts, $layout.Sessions)) {
         New-Item -ItemType Directory -Path $path -Force | Out-Null
+    }
+    if (-not (Test-Path -LiteralPath $layout.Memory -PathType Leaf)) {
+        @"
+# Relay Memory
+
+Keep durable, current project facts here: objective, constraints, active decisions, and open risks.
+Do not put credentials, tokens, or transient terminal logs in this file.
+Each relay worker must read this file and any project `.ai/` documents before working.
+"@ | Set-Content -LiteralPath $layout.Memory -Encoding UTF8
     }
     return $layout
 }
@@ -99,11 +110,20 @@ function New-RelayPrompt {
     param([Parameter(Mandatory = $true)]$Task, [Parameter(Mandatory = $true)]$Layout)
 
     $permission = if ($Task.Mode -eq 'review') { 'Read and analyze only. Do not edit files.' } else { 'You may edit only files needed for this assigned task. Do not modify unrelated files.' }
+    $aiDirectory = Join-Path $Task.WorkingDirectory '.ai'
+    $aiInstruction = if (Test-Path -LiteralPath (Join-Path $aiDirectory 'spec-kit.md') -PathType Leaf) {
+        "Before reading source code, read $aiDirectory\spec-kit.md, CURRENT_STATE.md, TASKS.md, and relevant DECISIONS.md/HANDOFF.md."
+    }
+    else {
+        'No .ai collaboration layer was found.'
+    }
     return @"
 You are the $($Task.Agent) worker in a Windows Agent Relay dispatch.
 Working directory: $($Task.WorkingDirectory)
 Mode: $($Task.Mode). $permission
 Task record: $($Layout.Tasks)\$($Task.Id).json
+$aiInstruction
+Also read $($Layout.Memory), then inspect only task-relevant source files and recent records under $($Layout.Results).
 Return a concise final report with: summary, files changed or inspected, commands/tests run, result, and unresolved risks.
 
 Assigned task:
@@ -115,14 +135,20 @@ function Get-RelayArguments {
     param(
         [Parameter(Mandatory = $true)]$Task,
         [Parameter(Mandatory = $true)]$Layout,
-        [Parameter(Mandatory = $true)][string] $AgentPrompt
+        [Parameter(Mandatory = $true)][string] $AgentPrompt,
+        [string] $ClaudeSessionId
     )
 
     $artifactPath = Join-Path $Layout.Artifacts ($Task.Id + '.final.txt')
     if ($Task.Agent -eq 'claude') {
         $permissionMode = if ($Task.Mode -eq 'review') { 'plan' } else { 'acceptEdits' }
+        $arguments = @('-p', '--output-format', 'json', '--permission-mode', $permissionMode)
+        if ($ClaudeSessionId) {
+            $arguments += @('--resume', $ClaudeSessionId)
+        }
+        $arguments += $AgentPrompt
         return [pscustomobject]@{
-            Arguments = @('-p', '--output-format', 'json', '--permission-mode', $permissionMode, $AgentPrompt)
+            Arguments = $arguments
             FinalMessagePath = $null
         }
     }
@@ -132,6 +158,27 @@ function Get-RelayArguments {
         Arguments = @('exec', '--cd', $Task.WorkingDirectory, '--sandbox', $sandbox, '--output-last-message', $artifactPath, $AgentPrompt)
         FinalMessagePath = $artifactPath
     }
+}
+
+function Get-LastClaudeSessionId {
+    param([Parameter(Mandatory = $true)]$Layout)
+
+    $sessionPath = Join-Path $Layout.Sessions 'claude.json'
+    if (-not (Test-Path -LiteralPath $sessionPath -PathType Leaf)) { return $null }
+    try { return (Get-Content -LiteralPath $sessionPath -Raw | ConvertFrom-Json).SessionId } catch { return $null }
+}
+
+function Save-ClaudeSessionId {
+    param([Parameter(Mandatory = $true)]$Layout, [Parameter(Mandatory = $true)][string] $StdOutPath)
+
+    try {
+        $sessionId = (Get-Content -LiteralPath $StdOutPath -Raw | ConvertFrom-Json).session_id
+        if ([string]::IsNullOrWhiteSpace($sessionId)) { return $null }
+        [pscustomobject]@{ SessionId = $sessionId; UpdatedAtUtc = (Get-Date).ToUniversalTime().ToString('o') } |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Layout.Sessions 'claude.json') -Encoding UTF8
+        return $sessionId
+    }
+    catch { return $null }
 }
 
 function Invoke-RelayDispatch {
@@ -145,6 +192,7 @@ function Invoke-RelayDispatch {
         [string] $CodexPath,
         [string] $ClaudeExecutable,
         [string] $CodexExecutable,
+        [switch] $ResumeClaude,
         [ValidateRange(1, 7200)][int] $TimeoutSeconds = 900
     )
 
@@ -163,13 +211,15 @@ function Invoke-RelayDispatch {
     $claude = New-RelayTask -Layout $layout -Agent claude -Mode $ClaudeMode -Prompt $ClaudePrompt -WorkingDirectory $claudeWorkingDirectory
     $codex = New-RelayTask -Layout $layout -Agent codex -Mode $CodexMode -Prompt $CodexPrompt -WorkingDirectory $codexWorkingDirectory
     $tasks = @($claude, $codex)
+    $claudeSessionId = if ($ResumeClaude) { Get-LastClaudeSessionId -Layout $layout } else { $null }
     $executables = @{ claude = Get-RelayExecutable -Agent claude -Override $ClaudeExecutable; codex = Get-RelayExecutable -Agent codex -Override $CodexExecutable }
     $jobs = @()
 
     foreach ($entry in $tasks) {
         $task = $entry.Task
         $agentPrompt = New-RelayPrompt -Task $task -Layout $layout
-        $invocation = Get-RelayArguments -Task $task -Layout $layout -AgentPrompt $agentPrompt
+        $resumeId = if ($task.Agent -eq 'claude') { $claudeSessionId } else { $null }
+        $invocation = Get-RelayArguments -Task $task -Layout $layout -AgentPrompt $agentPrompt -ClaudeSessionId $resumeId
         $stdoutPath = Join-Path $layout.Logs ($task.Id + '.stdout.log')
         $stderrPath = Join-Path $layout.Logs ($task.Id + '.stderr.log')
         $job = Start-Job -Name $task.Id -ScriptBlock {
@@ -214,6 +264,9 @@ function Invoke-RelayDispatch {
             StdOutPath = $entry.StdOutPath
             StdErrPath = $entry.StdErrPath
             FinalMessagePath = $entry.FinalMessagePath
+        }
+        if ($entry.Task.Agent -eq 'claude' -and $status -eq 'completed') {
+            $result.ClaudeSessionId = Save-ClaudeSessionId -Layout $layout -StdOutPath $entry.StdOutPath
         }
         $resultPath = Join-Path $layout.Results ($entry.Task.Id + '.json')
         $result | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $resultPath -Encoding UTF8

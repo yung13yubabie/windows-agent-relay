@@ -27,3 +27,17 @@ Parallel agents can overwrite one another's work or invalidate test results. Exi
 ### Impact
 
 Parallel implementation requires separate Git worktrees or a deliberate explicit override in a future release.
+
+## 2026-08-23 - Persist project facts outside model conversations
+
+### Decision
+
+Use `.agent-relay/MEMORY.md`, `.ai/` documents, and task/result records as the durable coordination memory. Save Claude session IDs only as an optional conversation continuation aid.
+
+### Rationale
+
+CLI conversations can expire, compact, or be unavailable to the other agent. Files are inspectable by both agents and the user. Codex resume cannot retain the relay's sandbox option.
+
+### Impact
+
+Users maintain current project facts in files, while `-ResumeClaude` can provide continuity for Claude-specific follow-up work.

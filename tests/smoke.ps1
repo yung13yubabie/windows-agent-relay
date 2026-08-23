@@ -16,6 +16,9 @@ Write-Output ("fake-agent received " + ($Arguments -join ' '))
     Import-Module $module -Force
 
     Initialize-Relay -ProjectPath $projectRoot | Out-Null
+    if (-not (Test-Path -LiteralPath (Join-Path $projectRoot '.agent-relay\MEMORY.md'))) {
+        throw 'Expected relay memory file to be created.'
+    }
     $records = Invoke-RelayDispatch `
         -ProjectPath $projectRoot `
         -ClaudePrompt 'Review the login UI copy.' `
