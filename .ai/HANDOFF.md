@@ -9,11 +9,12 @@ Created the initial public project and the `.ai/` collaboration document layer. 
 - Project README, license, ignore rules, and implementation plan.
 - `src/Relay.psm1` and `agent-relay.ps1`.
 - `tests/smoke.ps1`.
+- Windows Terminal workspace launcher in `agent-relay.ps1`.
 - `.ai/spec-kit.md`, `CURRENT_STATE.md`, `TASKS.md`, `DECISIONS.md`, and `HANDOFF.md`.
 
 ## Remaining work
 
-- Run a real-CLI integration dispatch only when the user chooses to spend model usage on it.
+- Run a real-CLI integration dispatch and visually confirm the workspace panes only when the user chooses to spend model usage on it.
 
 ## Next step
 
